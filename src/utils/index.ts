@@ -27,15 +27,16 @@ export function validatePublicKey(publicKey: string): boolean {
     });
   }
   const trimmed = publicKey.trim();
+  const safeValue = redactSensitive(trimmed);
   if (!trimmed.startsWith('G') || trimmed.length !== 56) {
     throw new PocketPayError(
-      `Invalid Stellar public key: ${trimmed}`,
+      `Invalid Stellar public key: ${safeValue}`,
       'INVALID_PUBLIC_KEY',
       {
         validation: {
           field: 'publicKey',
           reason: 'invalid_format',
-          value: trimmed,
+          value: safeValue,
         },
       },
     );
@@ -46,13 +47,13 @@ export function validatePublicKey(publicKey: string): boolean {
       return true;
     } catch {
       throw new PocketPayError(
-        `Invalid Stellar public key: ${trimmed}`,
+        `Invalid Stellar public key: ${safeValue}`,
         'INVALID_PUBLIC_KEY',
         {
           validation: {
             field: 'publicKey',
             reason: 'invalid_checksum',
-            value: trimmed,
+            value: safeValue,
           },
         },
       );
@@ -139,34 +140,21 @@ export function validateAmount(amount: string): boolean {
   // 'Infinity', 'NaN', signs, and any other non-decimal input up front —
   // parseFloat alone would accept many of these (e.g. parseFloat('10abc') === 10).
   if (typeof amount !== 'string' || !/^\d+(\.\d+)?$/.test(amount)) {
+    const safeAmount = typeof amount === 'string' ? redactSensitive(amount) : String(amount);
     throw new PocketPayError(
-      `Invalid amount: "${amount}". Must be a positive decimal string.`,
+      `Invalid amount: "${safeAmount}". Must be a positive decimal string.`,
       'INVALID_AMOUNT',
       {
         validation: {
           field: 'amount',
           reason: 'invalid_format',
-          value: amount
+          value: safeAmount
         }
       }
     );
   }
   // Exactness is delegated to the shared parser; the codes below stay as they
   // were so existing consumers of validateAmount are unaffected.
-  const parsed = safeParseAmount(amount);
-  if (parsed.valid && parsed.amount.isZero) {
-    throw new PocketPayError(
-      `Invalid amount: "${amount}". Must be greater than zero.`,
-      'INVALID_AMOUNT',
-      {
-        validation: {
-          field: 'amount',
-          reason: 'not_positive',
-          value: amount
-        }
-      }
-    );
-  }
   const parts = amount.split('.');
   if (parts[1] && parts[1].length > 7) {
     throw new PocketPayError(
@@ -176,6 +164,23 @@ export function validateAmount(amount: string): boolean {
         validation: {
           field: 'amount',
           reason: 'too_precise',
+          value: amount
+        }
+      }
+    );
+  }
+  const parsed = safeParseAmount(amount);
+  if (!parsed.valid) {
+    throw parsed.error;
+  }
+  if (parsed.amount.isZero) {
+    throw new PocketPayError(
+      `Invalid amount: "${amount}". Must be greater than zero.`,
+      'INVALID_AMOUNT',
+      {
+        validation: {
+          field: 'amount',
+          reason: 'not_positive',
           value: amount
         }
       }
@@ -199,16 +204,17 @@ export function validateAmount(amount: string): boolean {
 export function validateMemo(memo?: string): boolean {
   if (!memo) return true;
 
-  const byteLength = Buffer.byteLength(memo, 'utf-8');
+  const byteLength = new TextEncoder().encode(memo).length;
   if (byteLength > 28) {
+    const safeMemo = redactSensitive(memo);
     throw new PocketPayError(
-      `Memo text exceeds 28-byte limit (got ${byteLength} bytes): "${memo}"`,
+      `Memo text exceeds 28-byte limit (got ${byteLength} bytes): "${safeMemo}"`,
       'INVALID_MEMO',
       {
         validation: {
           field: 'memo',
           reason: 'too_long',
-          value: memo
+          value: safeMemo
         }
       }
     );
@@ -227,8 +233,9 @@ export function validateMemo(memo?: string): boolean {
  */
 export function validateTransactionHash(hash: string): boolean {
   if (typeof hash !== 'string' || !/^[0-9a-fA-F]{64}$/.test(hash)) {
+    const safeHash = typeof hash === 'string' ? redactSensitive(hash) : String(hash);
     throw new PocketPayError(
-      `Invalid transaction hash: ${hash}`,
+      `Invalid transaction hash: ${safeHash}`,
       'INVALID_TRANSACTION_HASH'
     );
   }
@@ -432,9 +439,10 @@ export function findAssetBalance(
  */
 export function redactSensitive(str: string): string {
   // Redact Stellar secret keys (S followed by 50+ alphanumeric characters)
-  // Match S only at start of string or after non-alphanumeric character
-  const redacted = str.replace(/(^|[^A-Za-z0-9])S[A-Z0-9]{50,}/g, '$1S[REDACTED]');
-  return redacted;
+  // and URL userinfo credentials (https://user:pass@host).
+  return str
+    .replace(/(^|[^A-Za-z0-9])S[A-Z0-9]{50,}/g, '$1S[REDACTED]')
+    .replace(/(https?:\/\/)([^:@\s]+:[^@\s]+@)/gi, '$1[REDACTED]@');
 }
 
 export function wrapError(
@@ -444,8 +452,9 @@ export function wrapError(
 ): PocketPayError {
   if (error instanceof PocketPayError) return error;
 
-  const message =
+  const rawMessage =
     error instanceof Error ? error.message : String(error);
+  const message = redactSensitive(rawMessage);
   const cause = error instanceof Error ? error : undefined;
 
   return new PocketPayError(

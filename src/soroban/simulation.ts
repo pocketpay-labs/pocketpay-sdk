@@ -1,6 +1,5 @@
 import * as StellarSDK from '@stellar/stellar-sdk';
-import { resolveConfig } from '../config';
-import { getNetworkPassphrase } from '../config';
+import { resolveConfig, getNetworkPassphrase, validateContractId } from '../config';
 import {
   ContractSimulationParams,
   ContractSimulationResult,
@@ -33,6 +32,7 @@ export async function simulateContractCall(
 ): Promise<ContractSimulationResult> {
   const { contractId, operation, args = [], sourcePublicKey } = params;
 
+  validateContractId(contractId);
   validatePublicKey(sourcePublicKey);
 
   try {

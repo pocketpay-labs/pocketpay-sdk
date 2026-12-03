@@ -161,6 +161,17 @@ export function createAccountWithSigner(
   signer?: Signer,
 ): AccountAbstraction {
   validatePublicKey(identity.publicKey);
+  if (signer && signer.publicKey !== identity.publicKey) {
+    throw new PocketPayError(
+      'Signer public key does not match account identity public key',
+      ErrorCode.TX_SIGNER_MISMATCH,
+      {
+        category: ErrorCategory.Transaction,
+        safeMessage: ERROR_CODES[ErrorCode.TX_SIGNER_MISMATCH].safeMessage,
+        validation: { field: 'signer', reason: 'mismatch' },
+      },
+    );
+  }
   const account = new AccountAbstractionImpl(identity, signer);
   // The branch is determined by whether `signer` was actually supplied.
   return signer

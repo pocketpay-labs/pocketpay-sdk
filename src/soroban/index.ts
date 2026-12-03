@@ -17,7 +17,7 @@
  */
 
 import * as StellarSDK from '@stellar/stellar-sdk';
-import { resolveConfig, getNetworkPassphrase, assertFeatureEnabled } from '../config';
+import { resolveConfig, getNetworkPassphrase, assertFeatureEnabled, validateContractId } from '../config';
 import {
   VaultDepositParams, VaultWithdrawParams,
   VaultBalanceParams, VaultResult, VaultMappedResult,
@@ -114,6 +114,8 @@ function resolveContractId(
         'or set the VAULT_CONTRACT_ID env var.',
     });
   }
+
+  validateContractId(id);
 
   emitDiagnosticsEvent('vault', 'vault.readiness', {
     ready: true,

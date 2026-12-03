@@ -67,18 +67,22 @@ export function validateNetwork(network: unknown): asserts network is StellarNet
 export function validateUrl(url: string, fieldName: string, errorCode: string, field: string): void {
   try {
     const parsed = new URL(url);
-    if (!parsed.protocol.startsWith('http')) {
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       throw new Error('Protocol must be http or https');
     }
   } catch (error) {
+    const safeUrl =
+      typeof url === 'string'
+        ? url.replace(/(https?:\/\/)([^:@\s]+:[^@\s]+@)/gi, '$1[REDACTED]@')
+        : String(url);
     throw new PocketPayError(
-      `Invalid ${fieldName}: "${url}". Must be a valid HTTP(S) URL.`,
+      `Invalid ${fieldName}: "${safeUrl}". Must be a valid HTTP(S) URL.`,
       errorCode,
       {
         validation: {
           field,
           reason: 'invalid_url',
-          value: url
+          value: safeUrl
         }
       }
     );
@@ -157,28 +161,32 @@ export function validateTimeout(timeout: unknown): asserts timeout is number {
  * @throws PocketPayError if contract ID is invalid
  */
 export function validateContractId(contractId: string): void {
+  const safeId =
+    typeof contractId === 'string'
+      ? contractId.replace(/(^|[^A-Za-z0-9])S[A-Z0-9]{50,}/g, '$1S[REDACTED]')
+      : String(contractId);
   if (typeof contractId !== 'string' || contractId.length === 0) {
     throw new PocketPayError(
-      `Invalid contract ID: "${contractId}". Contract ID must be a non-empty string.`,
+      `Invalid contract ID: "${safeId}". Contract ID must be a non-empty string.`,
       'INVALID_CONTRACT_ID',
       {
         validation: {
           field: 'contractId',
           reason: 'empty',
-          value: contractId
+          value: safeId
         }
       }
     );
   }
   if (!contractId.startsWith('C') || contractId.length !== 56) {
     throw new PocketPayError(
-      `Invalid contract ID: "${contractId}". Contract ID must be a 56-character base32 string starting with 'C'.`,
+      `Invalid contract ID: "${safeId}". Contract ID must be a 56-character base32 string starting with 'C'.`,
       'INVALID_CONTRACT_ID',
       {
         validation: {
           field: 'contractId',
           reason: 'invalid_format',
-          value: contractId
+          value: safeId
         }
       }
     );
@@ -186,13 +194,13 @@ export function validateContractId(contractId: string): void {
   // Validate base32 characters (base32 uses A-Z and 2-7)
   if (!/^C[A-Z2-7]{55}$/.test(contractId)) {
     throw new PocketPayError(
-      `Invalid contract ID format: "${contractId}". Contract ID must contain only base32 characters (A-Z, 2-7).`,
+      `Invalid contract ID format: "${safeId}". Contract ID must contain only base32 characters (A-Z, 2-7).`,
       'INVALID_CONTRACT_ID',
       {
         validation: {
           field: 'contractId',
           reason: 'invalid_characters',
-          value: contractId
+          value: safeId
         }
       }
     );

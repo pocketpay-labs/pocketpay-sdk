@@ -707,8 +707,22 @@ export function signTransaction(
 ): SignedTransaction {
   validateSecretKey(secretKey);
 
-  const keypair = StellarSDK.Keypair.fromSecret(secretKey);
+  const keypair = StellarSDK.Keypair.fromSecret(secretKey.trim());
   const transaction = unsigned.transaction;
+
+  if (
+    transaction.networkPassphrase &&
+    unsigned.networkPassphrase &&
+    transaction.networkPassphrase !== unsigned.networkPassphrase
+  ) {
+    throw new PocketPayError(
+      'Transaction networkPassphrase does not match unsigned transaction networkPassphrase',
+      'NETWORK_MISMATCH',
+      {
+        validation: { field: 'networkPassphrase', reason: 'mismatch' },
+      },
+    );
+  }
 
   // Verify the secret key matches the source public key
   if (keypair.publicKey() !== unsigned.sourcePublicKey) {
@@ -761,6 +775,20 @@ export async function signTransactionWithSigner(
         category: ErrorCategory.Transaction,
         safeMessage: ERROR_CODES[ErrorCode.TX_SIGNER_MISMATCH].safeMessage,
         validation: { field: 'signer', reason: 'mismatch' },
+      },
+    );
+  }
+
+  if (
+    unsigned.transaction.networkPassphrase &&
+    unsigned.networkPassphrase &&
+    unsigned.transaction.networkPassphrase !== unsigned.networkPassphrase
+  ) {
+    throw new PocketPayError(
+      'Transaction networkPassphrase does not match unsigned transaction networkPassphrase',
+      'NETWORK_MISMATCH',
+      {
+        validation: { field: 'networkPassphrase', reason: 'mismatch' },
       },
     );
   }

@@ -23,6 +23,7 @@
 import * as StellarSDK from '@stellar/stellar-sdk';
 import type { Signer, LocalSignerConfig } from './types';
 import { validateSecretKey } from '../utils';
+import { PocketPayError } from '../types';
 
 /**
  * A `Signer` backed by a Stellar `Keypair` held in local memory.
@@ -52,7 +53,7 @@ export class LocalSigner implements Signer {
   constructor(config: LocalSignerConfig) {
     // Validate before we touch the keypair so we surface a clear error early.
     validateSecretKey(config.secretKey);
-    this._keypair = StellarSDK.Keypair.fromSecret(config.secretKey);
+    this._keypair = StellarSDK.Keypair.fromSecret(config.secretKey.trim());
   }
 
   /**
@@ -77,13 +78,23 @@ export class LocalSigner implements Signer {
     transaction: StellarSDK.Transaction | StellarSDK.FeeBumpTransaction,
     networkPassphrase: string,
   ): Promise<StellarSDK.Transaction | StellarSDK.FeeBumpTransaction> {
-    // The Stellar SDK's sign() mutates in-place; networkPassphrase is used
-    // when computing the transaction hash that gets signed.
+    if (
+      transaction.networkPassphrase &&
+      networkPassphrase &&
+      transaction.networkPassphrase !== networkPassphrase
+    ) {
+      throw new PocketPayError(
+        'Transaction networkPassphrase does not match signing networkPassphrase',
+        'NETWORK_MISMATCH',
+        {
+          validation: {
+            field: 'networkPassphrase',
+            reason: 'mismatch',
+          },
+        },
+      );
+    }
     transaction.sign(this._keypair);
-    // networkPassphrase is already embedded in the transaction envelope via
-    // TransactionBuilder — we accept it here to keep the Signer interface
-    // symmetric with future async/remote signers that may need it explicitly.
-    void networkPassphrase;
     return transaction;
   }
 

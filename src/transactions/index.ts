@@ -92,7 +92,9 @@ export async function getTransactions(
     orderOrConfig,
     maybeConfig
   );
-  const clampedLimit = Math.min(Math.max(1, limit), 200);
+  const safeLimit = Number.isFinite(limit) ? Math.floor(limit) : 10;
+  const clampedLimit = Math.min(Math.max(1, safeLimit), 200);
+  const safeOrder = order === 'asc' || order === 'desc' ? order : 'desc';
 
   try {
     const cfg = resolveConfig(config);
@@ -101,7 +103,7 @@ export async function getTransactions(
       .transactions()
       .forAccount(publicKey)
       .limit(clampedLimit)
-      .order(order);
+      .order(safeOrder);
 
     if (cursor) {
       callBuilder = callBuilder.cursor(cursor);
@@ -183,7 +185,9 @@ export async function getPayments(
     orderOrConfig,
     maybeConfig
   );
-  const clampedLimit = Math.min(Math.max(1, limit), 200);
+  const safeLimit = Number.isFinite(limit) ? Math.floor(limit) : 10;
+  const clampedLimit = Math.min(Math.max(1, safeLimit), 200);
+  const safeOrder = order === 'asc' || order === 'desc' ? order : 'desc';
 
   try {
     const cfg = resolveConfig(config);
@@ -192,7 +196,7 @@ export async function getPayments(
       .payments()
       .forAccount(publicKey)
       .limit(clampedLimit)
-      .order(order);
+      .order(safeOrder);
 
     if (cursor) {
       callBuilder = callBuilder.cursor(cursor);

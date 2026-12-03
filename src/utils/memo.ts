@@ -114,12 +114,13 @@ export function validateMemoInput(memo?: string | MemoInput): boolean {
       if (typeof value !== 'string') {
         throw memoError('invalid_type', 'A text memo requires a string value.');
       }
-      const byteLength = Buffer.byteLength(value, 'utf-8');
+      const byteLength = new TextEncoder().encode(value).length;
       if (byteLength > MEMO_TEXT_MAX_BYTES) {
+        const safeValue = value.replace(/(^|[^A-Za-z0-9])S[A-Z0-9]{50,}/g, '$1S[REDACTED]');
         throw memoError(
           'too_long',
-          `Memo text exceeds ${MEMO_TEXT_MAX_BYTES}-byte limit (got ${byteLength} bytes): "${value}"`,
-          value
+          `Memo text exceeds ${MEMO_TEXT_MAX_BYTES}-byte limit (got ${byteLength} bytes): "${safeValue}"`,
+          safeValue
         );
       }
       return true;
