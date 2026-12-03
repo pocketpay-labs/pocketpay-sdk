@@ -184,6 +184,7 @@ export {
   validatePaymentIntent,
   evaluateAssetState,
   checkPaymentIntentTrustline,
+  parseQRPayload,
 } from './payments';
 
 export type {
@@ -191,6 +192,11 @@ export type {
   ValidationErrorCode,
   ValidationErrorField,
   SendXLMValidationResult,
+  QRPayload,
+  QRParseResult,
+  QRValidationError,
+  QRValidationErrorCode,
+  QRValidationErrorField,
 } from './payments';
 
 export type { PaymentReceiptOptions } from './payments';

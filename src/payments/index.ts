@@ -263,7 +263,14 @@ export type {
 export {
   validateSendXLMParams,
 } from './validation';
-export { parseQRPayload, QRPayload, QRParseResult } from './qrParser';
+export {
+  parseQRPayload,
+  QRPayload,
+  QRParseResult,
+  QRValidationError,
+  QRValidationErrorCode,
+  QRValidationErrorField,
+} from './qrParser';
 export type {
   ValidationError,
   ValidationErrorCode,
