@@ -23,14 +23,14 @@ yourself first — don't treat this as production-ready as-is.
 
 PocketPay is split across three repos, each with a distinct job:
 
-- **[Axionvera/pocketpay-sdk](.)** (this repo) — the TypeScript helper
+- **[pocketpay-labs/pocketpay-sdk](.)** (this repo) — the TypeScript helper
   library in this document: wallet management, payments, transaction
   history, and Soroban vault call wrappers.
-- **[Axionvera/pocketpay-mobile](https://github.com/Axionvera/pocketpay-mobile)**
+- **[pocketpay-labs/pocketpay-mobile](https://github.com/pocketpay-labs/pocketpay-mobile)**
   — the mobile app that consumes this SDK from its package root (see
   [Quick Start](#quick-start) below) to power the actual PocketPay user
   experience.
-- **[Axionvera/pocketpay-contracts](https://github.com/Axionvera/pocketpay-contracts)**
+- **[pocketpay-labs/pocketpay-contracts](https://github.com/pocketpay-labs/pocketpay-contracts)**
   — the Soroban smart contracts, including the savings vault contract that
   the vault helpers in this SDK call into. The vault helpers here are only
   useful once a contract from that repo is deployed and its `VAULT_CONTRACT_ID`
@@ -95,7 +95,7 @@ npm install @axionvera/pocketpay-sdk
 ## Local Development
 
 When developing the SDK and
-[`Axionvera/pocketpay-mobile`](https://github.com/Axionvera/pocketpay-mobile)
+[`pocketpay-labs/pocketpay-mobile`](https://github.com/pocketpay-labs/pocketpay-mobile)
 side by side, follow the
 [local mobile consumption guide](./docs/local-mobile-consumption.md). It
 recommends testing a locally packed tarball so Metro sees the same package
