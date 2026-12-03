@@ -2,10 +2,6 @@
 
 Stellar-based payment SDK for the PocketPay ecosystem.
 
-# PocketPay SDK
-
-Stellar-based payment SDK for the PocketPay ecosystem.
-
 ## Project Status
 
 This SDK is under active development and is **Testnet-focused**. Wallet
