@@ -6,9 +6,6 @@
  * @packageDocumentation
  */
 
-import * as dotenv from 'dotenv';
-dotenv.config();
-
 // ─── Types ──────────────────────────────────────────────────────────────────
 export type {
   StellarNetwork,

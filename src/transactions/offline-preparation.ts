@@ -881,9 +881,6 @@ export async function submitSignedTransaction(
   signed: SignedTransaction,
   config?: Partial<SDKConfig>,
 ): Promise<SubmissionResult> {
-  const cfg = resolveConfig(config);
-  const server = getHorizonServer(config);
-
   try {
     // Guarded submission (issue #305). The staged pipeline submitted straight
     // to Horizon, so a timeout here surfaced as a failure even though the
@@ -919,6 +916,15 @@ export async function submitSignedTransaction(
         hash: signed.hash,
         error: 'Source account not found',
         errorCode: 'ACCOUNT_NOT_FOUND',
+      };
+    }
+
+    if (error instanceof PocketPayError) {
+      return {
+        success: false,
+        hash: signed.hash,
+        error: error.message,
+        errorCode: error.code,
       };
     }
 

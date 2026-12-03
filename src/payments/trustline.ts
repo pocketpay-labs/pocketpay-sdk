@@ -14,7 +14,7 @@ import {
   SDKConfig,
   PocketPayResult,
 } from '../types';
-import { validatePublicKey, validateAmount, wrapError, toResult } from '../utils';
+import { validatePublicKey, validateAmount, toStroops, formatStroops, wrapError, toResult } from '../utils';
 import { withTimeout } from '../network';
 
 /**
@@ -164,14 +164,18 @@ export async function checkDestinationTrustline(
       };
     }
 
-    const curNum = parseFloat(currentBalance);
-    const limitNum = parseFloat(limit);
-    const availableCapacityNum = Math.max(0, limitNum - curNum);
-    const availableCapacity = availableCapacityNum.toFixed(7);
+    const curStroops = toStroops(currentBalance);
+    const limitStroops = toStroops(limit);
+    const buyingLiabilitiesStroops = balObj.buying_liabilities
+      ? toStroops(balObj.buying_liabilities)
+      : 0n;
+    const rawHeadroom = limitStroops - curStroops - buyingLiabilitiesStroops;
+    const availableCapacityStroops = rawHeadroom > 0n ? rawHeadroom : 0n;
+    const availableCapacity = formatStroops(availableCapacityStroops);
 
     if (options?.amount) {
-      const sendNum = parseFloat(options.amount);
-      if (sendNum > availableCapacityNum) {
+      const sendStroops = toStroops(options.amount);
+      if (sendStroops > availableCapacityStroops) {
         return {
           valid: false,
           status: 'limit_exceeded',

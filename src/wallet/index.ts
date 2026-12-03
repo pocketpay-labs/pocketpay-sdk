@@ -257,7 +257,7 @@ async function _loadAccountBalance(
         issuer: bal.asset_issuer || '',
       };
     });
-    const native = balances.find((b) => b.asset === 'XLM');
+    const native = balances.find((b) => b.asset === 'XLM' && !b.issuer);
     return { publicKey, balances, nativeBalance: native?.balance ?? '0' };
   } catch (error) {
     if (error instanceof Error && (error as any).response?.status === 404) {

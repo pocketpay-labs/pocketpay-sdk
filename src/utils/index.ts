@@ -419,7 +419,7 @@ export function findAssetBalance(
 ): AssetBalance | undefined {
   return balances.find((b) => {
     if (assetCode === 'XLM') {
-      return b.asset === 'XLM';
+      return b.asset === 'XLM' && !b.issuer;
     }
     if (assetIssuer) {
       return b.asset === assetCode && b.issuer === assetIssuer;

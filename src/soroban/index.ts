@@ -189,7 +189,11 @@ export async function depositToVault(
       sorobanServer.simulateTransaction(tx),
     );
 
-    if (StellarSDK.rpc.Api.isSimulationError(simulated)) {
+    if (
+      StellarSDK.rpc.Api.isSimulationError(simulated) ||
+      (typeof StellarSDK.rpc.Api.isSimulationRestore === 'function' &&
+        StellarSDK.rpc.Api.isSimulationRestore(simulated))
+    ) {
       return mapVaultInvocationResult('deposit', simulated, { amount, contractId });
     }
 
@@ -206,13 +210,25 @@ export async function depositToVault(
       return mapVaultInvocationResult('deposit', sendResult, { amount, contractId });
     }
 
-    // Poll for result
+    // Poll for result (bounded to avoid hanging indefinitely)
+    const maxPollAttempts = 30;
+    let pollAttempt = 0;
     let getResult = await withTimeout(
       'Soroban transaction status request',
       cfg.timeout,
       sorobanServer.getTransaction(sendResult.hash),
     );
     while (getResult.status === 'NOT_FOUND') {
+      pollAttempt++;
+      if (pollAttempt >= maxPollAttempts) {
+        throw new PocketPayError(
+          `Soroban transaction confirmation timed out after ${maxPollAttempts} attempts`,
+          'TX_STATUS_UNKNOWN',
+          undefined,
+          undefined,
+          sendResult.hash,
+        );
+      }
       await new Promise((r) => setTimeout(r, 1000));
       getResult = await withTimeout(
         'Soroban transaction status request',
@@ -282,7 +298,11 @@ export async function withdrawFromVault(
       sorobanServer.simulateTransaction(tx),
     );
 
-    if (StellarSDK.rpc.Api.isSimulationError(simulated)) {
+    if (
+      StellarSDK.rpc.Api.isSimulationError(simulated) ||
+      (typeof StellarSDK.rpc.Api.isSimulationRestore === 'function' &&
+        StellarSDK.rpc.Api.isSimulationRestore(simulated))
+    ) {
       return mapVaultInvocationResult('withdraw', simulated, { amount, contractId });
     }
 
@@ -299,12 +319,24 @@ export async function withdrawFromVault(
       return mapVaultInvocationResult('withdraw', sendResult, { amount, contractId });
     }
 
+    const maxPollAttempts = 30;
+    let pollAttempt = 0;
     let getResult = await withTimeout(
       'Soroban transaction status request',
       cfg.timeout,
       sorobanServer.getTransaction(sendResult.hash),
     );
     while (getResult.status === 'NOT_FOUND') {
+      pollAttempt++;
+      if (pollAttempt >= maxPollAttempts) {
+        throw new PocketPayError(
+          `Soroban transaction confirmation timed out after ${maxPollAttempts} attempts`,
+          'TX_STATUS_UNKNOWN',
+          undefined,
+          undefined,
+          sendResult.hash,
+        );
+      }
       await new Promise((r) => setTimeout(r, 1000));
       getResult = await withTimeout(
         'Soroban transaction status request',
@@ -382,7 +414,10 @@ export async function getVaultBalance(
  * @throws DisabledFeatureError if `experimentalVault` feature flag is disabled
  */
 export async function executeExperimentalVaultBatch(
-  operations: Array<VaultDepositParams | VaultWithdrawParams>,
+  operations: Array<
+    | (VaultDepositParams & { kind?: 'deposit' })
+    | (VaultWithdrawParams & { kind: 'withdraw' })
+  >,
   config?: Partial<SDKConfig>
 ): Promise<VaultMappedResult[]> {
   assertFeatureEnabled('experimentalVault', {
@@ -392,7 +427,10 @@ export async function executeExperimentalVaultBatch(
 
   const results: VaultMappedResult[] = [];
   for (const op of operations) {
-    if ('amount' in op && op.amount) {
+    if ('kind' in op && op.kind === 'withdraw') {
+      const res = await withdrawFromVault(op, config);
+      results.push(res);
+    } else if ('amount' in op && op.amount) {
       const res = await depositToVault(op as VaultDepositParams, config);
       results.push(res);
     }

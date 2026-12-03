@@ -16,6 +16,7 @@ import { withTimeout } from '../network';
 import { ErrorCode, ERROR_CODES } from '../errors/codes';
 import { UnsupportedFeatureError } from '../errors/unsupported';
 import {
+  formatStroops,
   toStroops,
   validateAmount,
   validatePublicKey,
@@ -533,6 +534,8 @@ export class ContractClient<
    * Polls for transaction status until it resolves.
    */
   private async pollTransactionStatus(hash: string): Promise<StellarSDK.rpc.Api.GetSuccessfulTransactionResponse | StellarSDK.rpc.Api.GetFailedTransactionResponse> {
+    const maxPollAttempts = 30;
+    let pollAttempt = 0;
     let getResult = await withTimeout(
       'Soroban transaction status request',
       this.config.timeout,
@@ -540,6 +543,16 @@ export class ContractClient<
     );
 
     while (getResult.status === 'NOT_FOUND') {
+      pollAttempt++;
+      if (pollAttempt >= maxPollAttempts) {
+        throw new PocketPayError(
+          `Soroban transaction confirmation timed out after ${maxPollAttempts} attempts`,
+          'TX_STATUS_UNKNOWN',
+          undefined,
+          undefined,
+          hash,
+        );
+      }
       await new Promise((resolve) => setTimeout(resolve, 1000));
       getResult = await withTimeout(
         'Soroban transaction status request',
@@ -649,6 +662,15 @@ export class VaultClient extends ContractClient<typeof VAULT_METHODS> {
       'insufficient balance': 'VAULT_INSUFFICIENT_BALANCE',
       'unauthorized': 'VAULT_UNAUTHORIZED',
       'invalid amount': 'VAULT_INVALID_AMOUNT',
+      'error(contract, #1001)': 'VAULT_INVALID_AMOUNT',
+      'error(contract, #1005)': 'VAULT_AMOUNT_BELOW_MINIMUM',
+      'error(contract, #2001)': 'VAULT_UNAUTHORIZED',
+      'error(contract, #3003)': 'VAULT_PAUSED',
+      'error(contract, #4001)': 'VAULT_INSUFFICIENT_BALANCE',
+      'error(contract, #4002)': 'VAULT_INSUFFICIENT_BALANCE',
+      'error(contract, #5001)': 'VAULT_LOCK_NOT_FOUND',
+      'error(contract, #5002)': 'VAULT_LOCK_ALREADY_WITHDRAWN',
+      'error(contract, #5003)': 'VAULT_LOCK_NOT_MATURED',
     };
     super({ ...config, methods: VAULT_METHODS }, errorMapping);
   }
@@ -699,7 +721,7 @@ export class VaultClient extends ContractClient<typeof VAULT_METHODS> {
       sourcePublicKey: user,
     });
 
-    const balanceXLM = (Number(balance) / 10_000_000).toFixed(7);
+    const balanceXLM = formatStroops(balance);
     return balanceXLM;
   }
 }

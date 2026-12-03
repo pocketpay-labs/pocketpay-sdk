@@ -23,6 +23,27 @@ export interface MapSimulationResultOptions {
   parseRetval?: (retval: unknown) => unknown;
 }
 
+import { formatStroops, toStroops } from '../utils';
+
+const SAVINGS_VAULT_ERROR_CODES: Record<number, string> = {
+  1001: 'VAULT_INVALID_AMOUNT',
+  1002: 'VAULT_UNLOCK_TIME_NOT_IN_FUTURE',
+  1003: 'VAULT_LOCK_DURATION_EXCEEDS_MAX',
+  1004: 'VAULT_LOCK_DURATION_BELOW_MIN',
+  1005: 'VAULT_AMOUNT_BELOW_MINIMUM',
+  2001: 'VAULT_UNAUTHORIZED',
+  3001: 'VAULT_ALREADY_INITIALIZED',
+  3002: 'VAULT_NOT_INITIALIZED',
+  3003: 'VAULT_PAUSED',
+  4001: 'VAULT_INSUFFICIENT_BALANCE',
+  4002: 'VAULT_INSUFFICIENT_BALANCE',
+  4003: 'VAULT_ARITHMETIC_OVERFLOW',
+  5001: 'VAULT_LOCK_NOT_FOUND',
+  5002: 'VAULT_LOCK_ALREADY_WITHDRAWN',
+  5003: 'VAULT_LOCK_NOT_MATURED',
+  5004: 'VAULT_EXTEND_TIME_NOT_INCREASED',
+};
+
 /**
  * Maps contract error objects or thrown exceptions into a standardized error representation.
  *
@@ -43,6 +64,14 @@ export function mapSorobanContractError(error: unknown): { error: string; errorC
 
   if (error instanceof Error) {
     const msg = error.message;
+    const contractErrMatch = msg.match(/Error\(Contract,\s*#(\d+)\)/i);
+    if (contractErrMatch && contractErrMatch[1]) {
+      const numericCode = Number(contractErrMatch[1]);
+      return {
+        error: msg,
+        errorCode: SAVINGS_VAULT_ERROR_CODES[numericCode] ?? `CONTRACT_ERROR_${numericCode}`,
+      };
+    }
     if (msg.includes('Simulation failed')) {
       return { error: msg, errorCode: 'SIMULATION_ERROR' };
     }
@@ -266,16 +295,24 @@ export function mapVaultInvocationResult(
         // If already formatted as XLM string (e.g. "15.0000000")
         if (rawValue.includes('.')) {
           balanceXLM = rawValue;
-          rawStroops = String(Math.round(parseFloat(rawValue) * 10_000_000));
+          try {
+            rawStroops = String(toStroops(rawValue));
+          } catch {
+            rawStroops = undefined;
+          }
         } else {
           // Stroop value represented as string
           rawStroops = rawValue;
-          const num = BigInt(rawValue);
-          balanceXLM = (Number(num) / 10_000_000).toFixed(7);
+          try {
+            const num = BigInt(rawValue);
+            balanceXLM = formatStroops(num);
+          } catch {
+            balanceXLM = '0.0000000';
+          }
         }
       } else if (typeof rawValue === 'number' || typeof rawValue === 'bigint') {
         rawStroops = String(rawValue);
-        balanceXLM = (Number(rawValue) / 10_000_000).toFixed(7);
+        balanceXLM = formatStroops(BigInt(rawValue));
       }
     }
 

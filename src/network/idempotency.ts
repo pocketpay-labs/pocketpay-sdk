@@ -1,8 +1,23 @@
 import * as StellarSDK from '@stellar/stellar-sdk';
-import { getHorizonServer } from '../config';
+import { getHorizonServer, resolveConfig } from '../config';
 import { PocketPayError, SDKConfig } from '../types';
 import { classifySubmitError } from '../errors';
 import { emitDiagnosticsEvent } from '../diagnostics/hooks';
+
+function withRequestTimeout<T>(label: string, timeoutMs: number, promise: Promise<T>): Promise<T> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+    }),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new PocketPayError(`${label} timed out after ${timeoutMs}ms`, 'REQUEST_TIMEOUT', 408));
+      }, timeoutMs);
+    }),
+  ]);
+}
 
 export interface IdempotencyOptions {
   /** Maximum number of poll attempts (default: 10) */
@@ -27,6 +42,7 @@ export async function submitTransactionIdempotently(
   options: IdempotencyOptions = {},
   config?: Partial<SDKConfig>
 ): Promise<any> {
+  const cfg = resolveConfig(config);
   const txHash = transaction.hash().toString('hex');
   const server = getHorizonServer(config);
 
@@ -37,7 +53,11 @@ export async function submitTransactionIdempotently(
   });
 
   try {
-    const result = await server.submitTransaction(transaction);
+    const result = await withRequestTimeout(
+      'Horizon transaction submission',
+      cfg.timeout,
+      server.submitTransaction(transaction),
+    );
     emitDiagnosticsEvent('transaction', 'transaction.submit.succeeded', {
       txHash: (result as { hash?: string })?.hash ?? txHash,
       ledger: (result as { ledger?: number })?.ledger,
@@ -79,6 +99,7 @@ export async function pollTransactionStatus(
   options: IdempotencyOptions = {},
   config?: Partial<SDKConfig>
 ): Promise<any> {
+  const cfg = resolveConfig(config);
   const txHash = transaction.hash().toString('hex');
   const server = getHorizonServer(config);
   const maxPollAttempts = options.maxPollAttempts ?? 10;
@@ -110,7 +131,11 @@ export async function pollTransactionStatus(
 
     try {
       // Query Horizon for the transaction details
-      const txRecord = await server.transactions().transaction(txHash).call();
+      const txRecord = await withRequestTimeout(
+        'Horizon transaction status poll',
+        cfg.timeout,
+        server.transactions().transaction(txHash).call(),
+      );
       if (txRecord) {
         return txRecord;
       }

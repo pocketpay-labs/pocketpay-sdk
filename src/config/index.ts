@@ -401,7 +401,7 @@ export function resolveConfig(overrides?: Partial<SDKConfig>): ResolvedSDKConfig
   const contractId =
     overrides?.contractId !== undefined
       ? overrides.contractId
-      : process.env.STELLAR_CONTRACT_ID;
+      : (process.env.STELLAR_CONTRACT_ID ?? process.env.VAULT_CONTRACT_ID);
   if (contractId !== undefined && contractId.length > 0) {
     validateContractId(contractId);
   }
