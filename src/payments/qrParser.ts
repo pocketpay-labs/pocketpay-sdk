@@ -3,6 +3,8 @@ import { validatePublicKey, validateAmount, validateMemoInput } from '../utils';
 import { validateAssetSpec } from './trustline';
 import type { StellarAssetSpec } from '../types';
 
+export type QRMemoType = 'text' | 'id' | 'hash' | 'return';
+
 export type QRValidationErrorCode =
   | 'INVALID_URI'
   | 'INVALID_PUBLIC_KEY'
@@ -28,6 +30,16 @@ export interface QRValidationError {
 
 const ALLOWED_QR_SCHEMES = new Set(['pocketpay:', 'web+stellar:']);
 const FORBIDDEN_METADATA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MEMO_TYPE_ALIASES: Record<string, QRMemoType> = {
+  memo_text: 'text',
+  text: 'text',
+  memo_id: 'id',
+  id: 'id',
+  memo_hash: 'hash',
+  hash: 'hash',
+  memo_return: 'return',
+  return: 'return',
+};
 
 /**
  * Supported QR payload format (URL query string):
@@ -44,6 +56,7 @@ export interface QRPayload {
   amount: string;
   asset?: StellarAssetSpec;
   memo?: string;
+  memoType?: QRMemoType;
   metadata?: Record<string, string>;
 }
 
@@ -110,14 +123,26 @@ export function parseQRPayload(input: string): QRParseResult {
   const queryString = queryStart >= 0 ? trimmedInput.slice(queryStart + 1) : trimmedInput;
   const params = new URLSearchParams(queryString);
 
-  const address = params.get('address');
+  const addressParam = params.get('address');
+  const destinationParam = params.get('destination');
+  const address = addressParam ?? destinationParam;
   const amount = params.get('amount');
   const assetRaw = params.get('asset');
+  const assetCode = params.get('asset_code');
+  const assetIssuer = params.get('asset_issuer');
   const memo = params.get('memo') ?? undefined;
+  const memoTypeRaw = params.get('memo_type');
   const metadataRaw = params.get('metadata');
 
-  // address validation
-  if (!address) {
+  // address / SEP-0007 destination validation
+  if (addressParam && destinationParam && addressParam !== destinationParam) {
+    errors.push({
+      code: 'INVALID_PUBLIC_KEY',
+      field: 'address',
+      reason: 'conflicting_parameters',
+      message: 'Conflicting "address" and "destination" parameters',
+    });
+  } else if (!address) {
     errors.push({
       code: 'INVALID_PUBLIC_KEY',
       field: 'address',
@@ -158,9 +183,16 @@ export function parseQRPayload(input: string): QRParseResult {
     }
   }
 
-  // asset parsing & validation (optional)
+  // asset parsing & validation (optional; supports asset=CODE:ISSUER and SEP-0007 asset_code/asset_issuer)
   let asset: StellarAssetSpec | undefined = undefined;
-  if (assetRaw) {
+  if (assetRaw && assetCode) {
+    errors.push({
+      code: 'INVALID_ASSET',
+      field: 'asset',
+      reason: 'conflicting_parameters',
+      message: 'Conflicting "asset" and "asset_code" parameters',
+    });
+  } else if (assetRaw) {
     const parts = assetRaw.split(':');
     if (parts.length === 1) {
       asset = { code: parts[0] } as StellarAssetSpec;
@@ -174,24 +206,51 @@ export function parseQRPayload(input: string): QRParseResult {
         message: 'Asset must be "CODE" or "CODE:ISSUER"',
       });
     }
-    if (asset) {
-      try {
-        validateAssetSpec(asset);
-      } catch (e) {
-        errors.push({
-          code: 'INVALID_ASSET',
-          field: 'asset',
-          reason: 'invalid',
-          message: (e as Error).message,
-        });
-      }
+  } else if (assetCode) {
+    asset = assetIssuer
+      ? ({ code: assetCode, issuer: assetIssuer } as StellarAssetSpec)
+      : ({ code: assetCode } as StellarAssetSpec);
+  } else if (assetIssuer) {
+    errors.push({
+      code: 'INVALID_ASSET',
+      field: 'asset',
+      reason: 'missing_asset_code',
+      message: 'asset_issuer requires asset_code',
+    });
+  }
+
+  if (asset) {
+    try {
+      validateAssetSpec(asset);
+    } catch (e) {
+      errors.push({
+        code: 'INVALID_ASSET',
+        field: 'asset',
+        reason: 'invalid',
+        message: (e as Error).message,
+      });
     }
   }
 
-  // memo validation (optional)
+  // memo & memo_type validation (optional)
+  let memoType: QRMemoType | undefined = undefined;
+  if (memoTypeRaw !== null) {
+    const mappedType = MEMO_TYPE_ALIASES[memoTypeRaw.trim().toLowerCase()];
+    if (!mappedType) {
+      errors.push({
+        code: 'INVALID_MEMO',
+        field: 'memo',
+        reason: 'unsupported_memo_type',
+        message: `Unsupported memo_type "${memoTypeRaw}"`,
+      });
+    } else {
+      memoType = mappedType;
+    }
+  }
+
   if (memo !== undefined) {
     try {
-      validateMemoInput(memo);
+      validateMemoInput(memoType ? { type: memoType, value: memo } : memo);
     } catch (e) {
       errors.push({
         code: 'INVALID_MEMO',
@@ -240,6 +299,7 @@ export function parseQRPayload(input: string): QRParseResult {
     amount: amount!,
     asset,
     memo,
+    memoType,
     metadata,
   };
   return { ok: true, payload };

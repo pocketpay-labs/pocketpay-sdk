@@ -53,4 +53,35 @@ describe('QR Parser', () => {
       expect(result.errors[0].code).toBe('INVALID_URI');
     }
   });
+
+  test('parses standard SEP-0007 web+stellar:pay URI with destination, asset_code, asset_issuer, and memo_type', () => {
+    const url = `web+stellar:pay?destination=${validAddress}&amount=25.5&asset_code=USDC&asset_issuer=${validIssuer}&memo=123456&memo_type=MEMO_ID`;
+    const result = parseQRPayload(url);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.payload.address).toBe(validAddress);
+      expect(result.payload.amount).toBe('25.5');
+      expect(result.payload.asset).toEqual({ code: 'USDC', issuer: validIssuer });
+      expect(result.payload.memo).toBe('123456');
+      expect(result.payload.memoType).toBe('id');
+    }
+  });
+
+  test('rejects invalid memo value for specified SEP-0007 memo_type', () => {
+    const url = `web+stellar:pay?destination=${validAddress}&amount=10&memo=not-a-number&memo_type=MEMO_ID`;
+    const result = parseQRPayload(url);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.some((e) => e.field === 'memo')).toBe(true);
+    }
+  });
+
+  test('rejects conflicting address and destination parameters', () => {
+    const url = `web+stellar:pay?address=${validAddress}&destination=${validIssuer}&amount=10`;
+    const result = parseQRPayload(url);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.some((e) => e.field === 'address' && e.reason === 'conflicting_parameters')).toBe(true);
+    }
+  });
 });
