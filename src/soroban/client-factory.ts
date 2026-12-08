@@ -230,33 +230,41 @@ export class ContractClient<
   public async getAuthorizationEntries(
     options: ReadOnlyCallOptions<
       Record<string, unknown>,
-      MethodNameForKind<TMethods, 'readOnly'>
+      MethodNameForKind<TMethods, 'readOnly' | 'invoke'>
     >,
   ): Promise<StellarSDK.xdr.SorobanAuthorizationEntry[]> {
     const { method, params, sourcePublicKey } = options;
-    this.assertSupportedMethod(method, 'readOnly');
-    const paramTypes = this.resolveParamTypes(
-      method,
-      params,
-      options.paramTypes,
-    );
+    try {
+      this.assertSupportedMethod(method);
+      const paramTypes = this.resolveParamTypes(
+        method,
+        params,
+        options.paramTypes,
+      );
 
-    const account = await this.getAccount(sourcePublicKey);
-    const tx = this.buildTransaction(account, method, params, paramTypes);
+      const account = await this.getAccount(sourcePublicKey);
+      const tx = this.buildTransaction(account, method, params, paramTypes);
 
-    const simulated = await withTimeout(
-      'Soroban transaction simulation',
-      this.config.timeout,
-      this.sorobanServer.simulateTransaction(tx),
-    );
+      const simulated = await withTimeout(
+        'Soroban transaction simulation',
+        this.config.timeout,
+        this.sorobanServer.simulateTransaction(tx),
+      );
 
-    const mapped = this.mapSimulation(simulated);
-    if (!mapped.success) {
-      throw pocketPayErrorFromSimulation(mapped);
+      const mapped = this.mapSimulation(simulated);
+      if (!mapped.success) {
+        throw pocketPayErrorFromSimulation(mapped);
+      }
+
+      const success = mapped.rawSimulation as StellarSDK.rpc.Api.SimulateTransactionSuccessResponse;
+      return success.result?.auth ? [...success.result.auth] : [];
+    } catch (error) {
+      throw this.wrapError(
+        error,
+        `Authorization entry lookup (${method}) failed`,
+        'CONTRACT_READ_ERROR',
+      );
     }
-
-    const success = mapped.rawSimulation as StellarSDK.rpc.Api.SimulateTransactionSuccessResponse;
-    return success.result?.auth ? [...success.result.auth] : [];
   }
 
   public async readOnly<T = unknown>(
@@ -333,6 +341,7 @@ export class ContractClient<
         options.paramTypes,
       );
 
+      validateSecretKey(signWith);
       const keypair = StellarSDK.Keypair.fromSecret(signWith);
       const publicKey = keypair.publicKey();
       const account = await this.getAccount(publicKey);
@@ -380,6 +389,17 @@ export class ContractClient<
           status: 'failed',
           error: `Send error: ${sendResult.errorResult}`,
           errorCode: 'SUBMISSION_ERROR',
+        };
+      }
+
+      if (sendResult.status === 'TRY_AGAIN_LATER') {
+        return {
+          success: false,
+          status: 'failed',
+          error: 'Soroban RPC temporarily unable to accept transaction (TRY_AGAIN_LATER). Retry shortly.',
+          errorCode: ErrorCode.NET_RATE_LIMITED,
+          simulationStatus: mapped.status,
+          warnings: mapped.warnings,
         };
       }
 
@@ -486,20 +506,22 @@ export class ContractClient<
    */
   private assertSupportedMethod(
     method: string,
-    expectedKind: ContractMethodDefinition['kind'],
+    expectedKind?: ContractMethodDefinition['kind'],
   ): void {
     const definition = this.methods?.[method];
     const unsupported = method.trim().length === 0 || (this.methods && !definition);
-    const wrongKind = definition && definition.kind !== expectedKind;
+    const wrongKind = Boolean(expectedKind && definition && definition.kind !== expectedKind);
 
     if (unsupported || wrongKind) {
       const reason = wrongKind
-        ? `Method "${method}" is declared as ${definition.kind}, not ${expectedKind}.`
+        ? `Method "${method}" is declared as ${definition!.kind}, not ${expectedKind}.`
         : `Method "${method}" is not supported by this contract client.`;
       throw new UnsupportedFeatureError({
         module: 'soroban',
         operation: method || '<empty>',
-        capability: `soroban.contract-method.${expectedKind}`,
+        capability: expectedKind
+          ? `soroban.contract-method.${expectedKind}`
+          : 'soroban.contract-method',
         message: reason,
       });
     }

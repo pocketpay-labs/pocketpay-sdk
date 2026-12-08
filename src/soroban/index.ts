@@ -210,6 +210,17 @@ export async function depositToVault(
       return mapVaultInvocationResult('deposit', sendResult, { amount, contractId });
     }
 
+    if (sendResult.status === 'TRY_AGAIN_LATER') {
+      throw new PocketPayError(
+        'Soroban RPC temporarily unable to accept transaction (TRY_AGAIN_LATER). Retry shortly.',
+        'NET_RATE_LIMITED',
+        429,
+        undefined,
+        undefined,
+        true,
+      );
+    }
+
     // Poll for result (bounded to avoid hanging indefinitely)
     const maxPollAttempts = 30;
     let pollAttempt = 0;
@@ -317,6 +328,17 @@ export async function withdrawFromVault(
 
     if (sendResult.status === 'ERROR') {
       return mapVaultInvocationResult('withdraw', sendResult, { amount, contractId });
+    }
+
+    if (sendResult.status === 'TRY_AGAIN_LATER') {
+      throw new PocketPayError(
+        'Soroban RPC temporarily unable to accept transaction (TRY_AGAIN_LATER). Retry shortly.',
+        'NET_RATE_LIMITED',
+        429,
+        undefined,
+        undefined,
+        true,
+      );
     }
 
     const maxPollAttempts = 30;

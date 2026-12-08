@@ -276,4 +276,52 @@ describe('Soroban contract client factory', () => {
       type: 'address',
     });
   });
+
+  it('allows getAuthorizationEntries for invoke methods such as deposit', async () => {
+    const authEntry = { fake: 'auth' };
+    mocks.server.simulateTransaction.mockResolvedValue({
+      result: { auth: [authEntry] },
+    });
+    const vault = createVaultClient({ contractId });
+
+    const entries = await vault.getAuthorizationEntries({
+      method: 'deposit',
+      params: { user: sourcePublicKey, amount: 100n },
+      sourcePublicKey,
+    });
+
+    expect(entries).toEqual([authEntry]);
+  });
+
+  it('returns NET_RATE_LIMITED immediately without polling on TRY_AGAIN_LATER', async () => {
+    mocks.server.simulateTransaction.mockResolvedValue({
+      result: { retval: { value: undefined } },
+    });
+    mocks.server.sendTransaction.mockResolvedValue({
+      status: 'TRY_AGAIN_LATER',
+      hash: 'unused-hash',
+    });
+    const vault = createVaultClient({ contractId });
+
+    const result = await vault.deposit(sourceSecret, '1');
+
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('NET_RATE_LIMITED');
+    expect(mocks.server.getTransaction).not.toHaveBeenCalled();
+  });
+
+  it('validates signWith with validateSecretKey before invoking', async () => {
+    const vault = createVaultClient({ contractId });
+
+    await expect(
+      vault.invoke({
+        method: 'deposit',
+        params: { user: sourcePublicKey, amount: 100n },
+        signWith: 'not-a-secret-key',
+      }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_SECRET_KEY',
+    });
+    expect(mocks.fromSecret).not.toHaveBeenCalled();
+  });
 });
