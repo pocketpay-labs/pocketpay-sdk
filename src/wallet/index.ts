@@ -480,10 +480,12 @@ export async function safeEnhancedGetBalance(
   publicKey: string,
   config?: Partial<SDKConfig>,
 ): Promise<EnhancedPocketPayResult<AccountBalance>> {
-  return toEnhancedResult(() => getBalance(publicKey, config), {
-    errorContext: 'Failed to fetch balance',
-    errorCode: 'BALANCE_ERROR',
-  });
+  try {
+    return await enhancedGetBalance(publicKey, config);
+  } catch (error) {
+    const pocketErr = wrapError(error, 'Failed to fetch balance', 'BALANCE_ERROR');
+    return toEnhancedFailureResult(pocketErr);
+  }
 }
 
 // ─── Multi-Asset Balance Model ──────────────────────────────────────────────

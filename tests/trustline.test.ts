@@ -235,5 +235,24 @@ describe('Trustline Validation Module', () => {
       const res = await verifyPaymentTrustlineOrThrow(destPublicKey, { code: 'USDC', issuer: validIssuer });
       expect(res.valid).toBe(true);
     });
+
+    it('allows payments directly to the asset issuer without a trustline', async () => {
+      mockLoadAccount.mockResolvedValue({
+        balances: [{ asset_type: 'native', balance: '100.0' }],
+      });
+
+      const res = await checkDestinationTrustline(validIssuer, { code: 'USDC', issuer: validIssuer });
+      expect(res.valid).toBe(true);
+      expect(res.status).toBe('valid');
+      expect(res.isAuthorized).toBe(true);
+    });
+
+    it('still fails with account_not_found when the asset issuer account is unfunded (404)', async () => {
+      mockLoadAccount.mockRejectedValue(makeHorizon404Error(validIssuer));
+
+      const res = await checkDestinationTrustline(validIssuer, { code: 'USDC', issuer: validIssuer });
+      expect(res.valid).toBe(false);
+      expect(res.status).toBe('account_not_found');
+    });
   });
 });

@@ -128,6 +128,18 @@ export async function checkDestinationTrustline(
       server.loadAccount(destination),
     );
 
+    // An asset issuer never holds a trustline to its own asset and can always receive it.
+    if (destination === asset.issuer) {
+      return {
+        valid: true,
+        status: 'valid',
+        destination,
+        asset,
+        isAuthorized: true,
+        message: 'Destination is the asset issuer; no trustline is required',
+      };
+    }
+
     // Search account balances for matching asset
     const matchingBalance = account.balances.find((b: any) => {
       if (b.asset_type === 'native') return false;

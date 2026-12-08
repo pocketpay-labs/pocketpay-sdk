@@ -229,10 +229,12 @@ export async function safeEnhancedSendXLM(
   params: SendXLMParams,
   config?: Partial<SDKConfig>,
 ): Promise<EnhancedPocketPayResult<PaymentResult>> {
-  return toEnhancedResult(() => sendXLM(params, config), {
-    errorContext: 'Failed to send XLM',
-    errorCode: 'SEND_ERROR',
-  });
+  try {
+    return await enhancedSendXLM(params, config);
+  } catch (error) {
+    const pocketErr = wrapError(error, 'Failed to send XLM', 'SEND_ERROR');
+    return toEnhancedFailureResult(pocketErr);
+  }
 }
 
 // ─── Trustline Validation ───────────────────────────────────────────────────

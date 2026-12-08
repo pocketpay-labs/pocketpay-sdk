@@ -311,6 +311,7 @@ describe('safeEnhancedSendXLM', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error).toBeInstanceOf(PocketPayError);
+      expect(result.recoveryHints.length).toBeGreaterThan(0);
     }
   });
 
@@ -358,6 +359,7 @@ describe('safeEnhancedGetBalance', () => {
     if (!result.ok) {
       expect(result.error).toBeInstanceOf(PocketPayError);
       expect(result.error.code).toBe('INVALID_PUBLIC_KEY');
+      expect(result.recoveryHints.length).toBeGreaterThan(0);
     }
   });
 
