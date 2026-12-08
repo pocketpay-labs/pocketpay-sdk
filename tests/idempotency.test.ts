@@ -178,7 +178,55 @@ describe('Idempotency Strategy - Status Polling & Submission', () => {
       retryable: false,
     });
 
-    expect(mockCall).not.toHaveBeenCalled(); // Exits immediately due to expiration check
+    expect(mockCall).toHaveBeenCalledTimes(1); // Queries Horizon once; exits with TX_EXPIRED on 404 past maxTime
+  });
+
+  it('should poll Horizon and recover when submission exceeds cfg.timeout', async () => {
+    const tx = buildDummyTransaction();
+    const txHash = tx.hash().toString('hex');
+
+    submitSpy.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve({ hash: txHash, ledger: 1 }), 200))
+    );
+    const txRecord = { hash: txHash, ledger_attr: 77777, successful: true, created_at: '2026-07-22T00:00:00Z' };
+    mockCall.mockResolvedValueOnce(txRecord);
+
+    const result = await submitTransactionIdempotently(
+      tx,
+      { maxPollAttempts: 2, pollIntervalMs: 5 },
+      { timeout: 15 }
+    );
+
+    expect(result).toEqual(txRecord);
+    expect(mockCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('should throw TX_FAILED when polled transaction record has successful === false', async () => {
+    const tx = buildDummyTransaction();
+    const txHash = tx.hash().toString('hex');
+
+    mockCall.mockResolvedValueOnce({ hash: txHash, successful: false, ledger_attr: 999 });
+
+    await expect(
+      pollTransactionStatus(tx, { maxPollAttempts: 3, pollIntervalMs: 2 })
+    ).rejects.toMatchObject({
+      code: 'TX_FAILED',
+      transactionHash: txHash,
+      retryable: false,
+    });
+    expect(mockCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('should return confirmed transaction even if maxTime has elapsed locally', async () => {
+    const tx = buildDummyTransaction(1);
+    const txHash = tx.hash().toString('hex');
+    const txRecord = { hash: txHash, successful: true, ledger_attr: 88888 };
+
+    mockCall.mockResolvedValueOnce(txRecord);
+
+    const result = await pollTransactionStatus(tx, { maxPollAttempts: 3, pollIntervalMs: 2 });
+    expect(result).toEqual(txRecord);
+    expect(mockCall).toHaveBeenCalledTimes(1);
   });
 
   it('should throw TX_STATUS_UNKNOWN if polling attempts are exceeded without finding transaction', async () => {

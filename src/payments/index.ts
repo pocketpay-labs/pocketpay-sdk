@@ -85,7 +85,7 @@ export async function sendXLM(
     return {
       success: true,
       hash: resultObj.hash,
-      ledger: resultObj.ledger,
+      ledger: typeof resultObj.ledger === 'number' ? resultObj.ledger : resultObj.ledger_attr,
       fee: resultObj.fee_charged || String(StellarSDK.BASE_FEE),
       sourceAccount: sourcePublic,
       destinationAccount: destination,
@@ -400,7 +400,7 @@ export async function sendAsset(
     return {
       success: true,
       hash: resultObj.hash,
-      ledger: resultObj.ledger,
+      ledger: typeof resultObj.ledger === 'number' ? resultObj.ledger : resultObj.ledger_attr,
       fee: resultObj.fee_charged || String(StellarSDK.BASE_FEE),
       sourceAccount: sourcePublic,
       destinationAccount: destination,

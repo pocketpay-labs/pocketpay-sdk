@@ -2,9 +2,15 @@ import * as StellarSDK from '@stellar/stellar-sdk';
 import { getHorizonServer, resolveConfig } from '../config';
 import { PocketPayError, SDKConfig } from '../types';
 import { classifySubmitError } from '../errors';
+import { ErrorCode, ERROR_CODES } from '../errors/codes';
 import { emitDiagnosticsEvent } from '../diagnostics/hooks';
 
-function withRequestTimeout<T>(label: string, timeoutMs: number, promise: Promise<T>): Promise<T> {
+function withRequestTimeout<T>(
+  label: string,
+  timeoutMs: number,
+  promise: Promise<T>,
+  stage: 'submission' | 'confirmation'
+): Promise<T> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise;
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
@@ -13,7 +19,14 @@ function withRequestTimeout<T>(label: string, timeoutMs: number, promise: Promis
     }),
     new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new PocketPayError(`${label} timed out after ${timeoutMs}ms`, 'REQUEST_TIMEOUT', 408));
+        const spec = ERROR_CODES[ErrorCode.TX_STATUS_UNKNOWN];
+        reject(
+          new PocketPayError(`${label} timed out after ${timeoutMs}ms`, ErrorCode.TX_STATUS_UNKNOWN, {
+            category: spec.category,
+            safeMessage: spec.safeMessage,
+            timeout: { stage, operation: label, timeoutMs },
+          })
+        );
       }, timeoutMs);
     }),
   ]);
@@ -57,6 +70,7 @@ export async function submitTransactionIdempotently(
       'Horizon transaction submission',
       cfg.timeout,
       server.submitTransaction(transaction),
+      'submission',
     );
     emitDiagnosticsEvent('transaction', 'transaction.submit.succeeded', {
       txHash: (result as { hash?: string })?.hash ?? txHash,
@@ -114,35 +128,49 @@ export async function pollTransactionStatus(
   }
 
   for (let attempt = 1; attempt <= maxPollAttempts; attempt++) {
-    // Check if the transaction has expired based on local system time
-    if (maxTime && maxTime > 0n) {
-      const nowInSeconds = BigInt(Math.floor(Date.now() / 1000));
-      if (nowInSeconds > maxTime) {
-        throw new PocketPayError(
-          `Transaction expired on-chain (maxTime bounds exceeded: ${maxTime.toString()})`,
-          'TX_EXPIRED',
-          400,
-          undefined,
-          txHash,
-          false
-        );
-      }
-    }
-
     try {
-      // Query Horizon for the transaction details
+      // Query Horizon for the transaction details before checking local expiration
+      // so a transaction that confirmed just before maxTime is still surfaced.
       const txRecord = await withRequestTimeout(
         'Horizon transaction status poll',
         cfg.timeout,
         server.transactions().transaction(txHash).call(),
+        'confirmation',
       );
       if (txRecord) {
+        if ((txRecord as any).successful === false) {
+          throw new PocketPayError(
+            `Transaction ${txHash} failed on-chain`,
+            ErrorCode.TX_FAILED,
+            400,
+            undefined,
+            txHash,
+            false
+          );
+        }
         return txRecord;
       }
     } catch (error: any) {
+      if (error instanceof PocketPayError && error.code === ErrorCode.TX_FAILED) {
+        throw error;
+      }
       // Horizon returns 404 (Not Found) if the transaction hasn't been included in a ledger yet.
       const isNotFound = error?.response?.status === 404 || error?.status === 404;
-      if (!isNotFound) {
+      if (isNotFound) {
+        if (maxTime && maxTime > 0n) {
+          const nowInSeconds = BigInt(Math.floor(Date.now() / 1000));
+          if (nowInSeconds > maxTime) {
+            throw new PocketPayError(
+              `Transaction expired on-chain (maxTime bounds exceeded: ${maxTime.toString()})`,
+              'TX_EXPIRED',
+              400,
+              undefined,
+              txHash,
+              false
+            );
+          }
+        }
+      } else {
         const classified = classifySubmitError(error, txHash);
         if (classified.code !== 'TX_STATUS_UNKNOWN') {
           throw classified;
