@@ -127,6 +127,17 @@ export async function pollTransactionStatus(
     maxTime = BigInt((transaction as any).innerTransaction.timeBounds.maxTime);
   }
 
+  if (typeof (server as any).transactions !== 'function') {
+    throw new PocketPayError(
+      'Horizon server does not support transaction status polling.',
+      'TX_STATUS_UNKNOWN',
+      504,
+      undefined,
+      txHash,
+      false
+    );
+  }
+
   for (let attempt = 1; attempt <= maxPollAttempts; attempt++) {
     try {
       // Query Horizon for the transaction details before checking local expiration
@@ -151,31 +162,28 @@ export async function pollTransactionStatus(
         return txRecord;
       }
     } catch (error: any) {
-      if (error instanceof PocketPayError && error.code === ErrorCode.TX_FAILED) {
+      if (
+        error instanceof PocketPayError &&
+        (error.code === ErrorCode.TX_FAILED || error.code === ErrorCode.TX_EXPIRED)
+      ) {
         throw error;
       }
       // Horizon returns 404 (Not Found) if the transaction hasn't been included in a ledger yet.
       const isNotFound = error?.response?.status === 404 || error?.status === 404;
-      if (isNotFound) {
-        if (maxTime && maxTime > 0n) {
-          const nowInSeconds = BigInt(Math.floor(Date.now() / 1000));
-          if (nowInSeconds > maxTime) {
-            throw new PocketPayError(
-              `Transaction expired on-chain (maxTime bounds exceeded: ${maxTime.toString()})`,
-              'TX_EXPIRED',
-              400,
-              undefined,
-              txHash,
-              false
-            );
-          }
-        }
-      } else {
-        const classified = classifySubmitError(error, txHash);
-        if (classified.code !== 'TX_STATUS_UNKNOWN') {
-          throw classified;
+      if (isNotFound && maxTime && maxTime > 0n) {
+        const nowInSeconds = BigInt(Math.floor(Date.now() / 1000));
+        if (nowInSeconds > maxTime) {
+          throw new PocketPayError(
+            `Transaction expired on-chain (maxTime bounds exceeded: ${maxTime.toString()})`,
+            'TX_EXPIRED',
+            400,
+            undefined,
+            txHash,
+            false
+          );
         }
       }
+      // Non-404 poll errors (e.g. transient 5xx or timeout) leave status unknown; continue polling.
     }
 
     // Wait before the next poll attempt
